@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CompanyOS System Diagram</title>
+<style>
+  :root {
+    --bg:#ffffff; --ink:#111111; --muted:#6b7280; --line:#d1d5db; --surface:#f8f9fa;
+    --client:#dbeafe; --client-line:#3b82f6;
+    --api:#ede9fe; --api-line:#8b5cf6;
+    --data:#d1fae5; --data-line:#10b981;
+    --ext:#fef3c7; --ext-line:#f59e0b;
+    --arrow:#374151;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#101010; --ink:#f3f4f6; --muted:#a1a1aa; --line:#3f3f46; --surface:#1a1a1a;
+      --client:#172554; --client-line:#60a5fa;
+      --api:#2e1065; --api-line:#a78bfa;
+      --data:#022c22; --data-line:#34d399;
+      --ext:#422006; --ext-line:#fbbf24;
+      --arrow:#d4d4d8;
+    }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 Inter, system-ui, -apple-system, sans-serif; }
+  main { max-width:1320px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:24px; margin:0 0 4px; letter-spacing:-.4px; }
+  p.sub { margin:0 0 20px; color:var(--muted); }
+  svg { width:100%; height:auto; display:block; }
+  svg text { fill:var(--ink); font:13px Inter, system-ui, sans-serif; }
+  svg .t { font-weight:600; font-size:14px; }
+  svg .s { fill:var(--muted); font-size:12px; }
+  svg .lbl { fill:var(--muted); font-size:12px; }
+  .scroll { overflow-x:auto; }
+  .scroll svg { min-width:1000px; }
+  .box { fill:var(--surface); stroke:var(--line); stroke-width:1.2; }
+  .client { fill:var(--client); stroke:var(--client-line); stroke-width:1.5; }
+  .api { fill:none; stroke:var(--api-line); stroke-width:2; stroke-dasharray:none; }
+  .apiin { fill:var(--api); stroke:var(--api-line); stroke-width:1.2; }
+  .data { fill:var(--data); stroke:var(--data-line); stroke-width:1.5; }
+  .ext { fill:var(--ext); stroke:var(--ext-line); stroke-width:1.5; stroke-dasharray:6 4; }
+  .flow { fill:none; stroke:var(--arrow); stroke-width:1.5; marker-end:url(#a); }
+  .flow.dash { stroke-dasharray:5 4; }
+  .flow.both { marker-start:url(#a); }
+  .legend { display:flex; flex-wrap:wrap; gap:16px; margin:16px 0 28px; color:var(--muted); font-size:13px; }
+  .legend i { display:inline-block; width:14px; height:14px; border-radius:3px; vertical-align:-2px; margin-right:6px; border:1.5px solid; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .card h2 { margin:0 0 8px; font-size:15px; }
+  .card ol { margin:0; padding-left:20px; color:var(--muted); }
+  .card li { margin:3px 0; }
+  code { font:12.5px ui-monospace, "JetBrains Mono", monospace; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CompanyOS — System Diagram</h1>
+  <p class="sub">Next.js serves the UI. Express owns auth, REST, Socket.IO and workers. The browser talks to the API directly.</p>
+
+  <div class="scroll">
+  <svg viewBox="0 0 1300 760" role="img" aria-label="CompanyOS architecture: browser, Next.js web, Express API, PostgreSQL, Redis, S3/MinIO, LiveKit, Anthropic and SMTP">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="var(--arrow)"/>
+      </marker>
+    </defs>
+
+    <!-- Browser -->
+    <rect class="client" x="30" y="240" width="180" height="170" rx="12"/>
+    <text class="t" x="46" y="268">Browser</text>
+    <text class="s" x="46" y="292">React UI (Next.js client)</text>
+    <text class="s" x="46" y="312">REST fetch + HTTP-only</text>
+    <text class="s" x="46" y="330">refresh cookie, JWT access</text>
+    <text class="s" x="46" y="352">Socket.IO client</text>
+    <text class="s" x="46" y="372">LiveKit WebRTC client</text>
+
+    <!-- Next.js -->
+    <rect class="box" x="270" y="60" width="200" height="130" rx="12"/>
+    <text class="t" x="286" y="88">Next.js web :3000</text>
+    <text class="s" x="286" y="110">App Router, UI only</text>
+    <text class="s" x="286" y="128">proxy.ts route guard</text>
+    <text class="s" x="286" y="146">(cos_authed flag, not security)</text>
+    <text class="s" x="286" y="168">Home · Chat · Meetings · Docs</text>
+    <text class="s" x="286" y="184">Projects · Calendar · AI · Settings</text>
+
+    <!-- API container -->
+    <rect class="api" x="540" y="40" width="400" height="680" rx="14"/>
+    <text class="t" x="560" y="64" style="font-size:15px">Express API :4000</text>
+
+    <rect class="apiin" x="560" y="80" width="360" height="70" rx="8"/>
+    <text class="t" x="574" y="102">Middleware</text>
+    <text class="s" x="574" y="122">helmet · CORS · pino · global rate limit</text>
+    <text class="s" x="574" y="138">JWT cookie auth · RBAC permissions</text>
+
+    <rect class="apiin" x="560" y="170" width="360" height="170" rx="8"/>
+    <text class="t" x="574" y="192">REST /api/v1 — 18 routers</text>
+    <text class="s" x="574" y="214">auth · users / orgs / departments</text>
+    <text class="s" x="574" y="232">chat / channels / messages · meetings</text>
+    <text class="s" x="574" y="250">documents / folders · projects / tasks</text>
+    <text class="s" x="574" y="268">calendar · notifications · search · dashboard</text>
+    <text class="s" x="574" y="286">ai · admin · audit log</text>
+    <text class="s" x="574" y="310">GET /health · /api/v1/docs (OpenAPI)</text>
+    <text class="s" x="574" y="328">POST /meetings/webhook (signed, raw body)</text>
+
+    <rect class="apiin" x="560" y="355" width="360" height="70" rx="8"/>
+    <text class="t" x="574" y="377">Socket.IO realtime</text>
+    <text class="s" x="574" y="397">rooms: user · org · channel · conversation</text>
+    <text class="s" x="574" y="413">presence, typing, read markers</text>
+
+    <rect class="apiin" x="560" y="440" width="360" height="70" rx="8"/>
+    <text class="t" x="574" y="462">BullMQ workers (in-process)</text>
+    <text class="s" x="574" y="482">ingest (concurrency 2) · reminders (delayed)</text>
+    <text class="s" x="574" y="498">3 attempts, exponential backoff</text>
+
+    <rect class="apiin" x="560" y="525" width="360" height="85" rx="8"/>
+    <text class="t" x="574" y="547">AI assistant + RAG</text>
+    <text class="s" x="574" y="567">extract → chunk → embed (feature-hash)</text>
+    <text class="s" x="574" y="583">permission-aware vector search, cited answers</text>
+    <text class="s" x="574" y="599">provider: anthropic | offline</text>
+
+    <rect class="apiin" x="560" y="625" width="360" height="75" rx="8"/>
+    <text class="t" x="574" y="647">Adapters</text>
+    <text class="s" x="574" y="667">storage (S3 | local disk, API-proxied bytes)</text>
+    <text class="s" x="574" y="683">livekit (tokens, webhook) · mail (nodemailer)</text>
+
+    <!-- Data column -->
+    <rect class="data" x="1040" y="60" width="230" height="100" rx="12"/>
+    <text class="t" x="1056" y="86">LiveKit :7880</text>
+    <text class="s" x="1056" y="106">audio / video / screen share</text>
+    <text class="s" x="1056" y="124">Egress recording (deployed apart)</text>
+    <text class="s" x="1056" y="142">media UDP :7882</text>
+
+    <rect class="data" x="1040" y="190" width="230" height="100" rx="12"/>
+    <text class="t" x="1056" y="216">PostgreSQL 16 :5432</text>
+    <text class="s" x="1056" y="236">Prisma · orgs, users, RBAC</text>
+    <text class="s" x="1056" y="254">chat, docs + chunks/embeddings</text>
+    <text class="s" x="1056" y="272">projects, calendar, audit</text>
+
+    <rect class="data" x="1040" y="320" width="230" height="90" rx="12"/>
+    <text class="t" x="1056" y="346">Redis 7 :6379</text>
+    <text class="s" x="1056" y="366">presence state + counters</text>
+    <text class="s" x="1056" y="384">rate limits · BullMQ queues</text>
+
+    <rect class="data" x="1040" y="440" width="230" height="90" rx="12"/>
+    <text class="t" x="1056" y="466">S3 / MinIO :9000</text>
+    <text class="s" x="1056" y="486">private files + versions</text>
+    <text class="s" x="1056" y="504">dev fallback: .dev/storage disk</text>
+
+    <rect class="ext" x="1040" y="560" width="230" height="70" rx="12"/>
+    <text class="t" x="1056" y="586">Anthropic API</text>
+    <text class="s" x="1056" y="606">optional · else offline retrieval</text>
+
+    <rect class="ext" x="1040" y="660" width="230" height="70" rx="12"/>
+    <text class="t" x="1056" y="686">SMTP server</text>
+    <text class="s" x="1056" y="706">optional · else logged locally</text>
+
+    <!-- Browser links -->
+    <path class="flow" d="M210,265 H240 V125 H270"/>
+    <text class="lbl" x="216" y="196">HTTP pages</text>
+    <path class="flow both" d="M210,320 H540"/>
+    <text class="lbl" x="300" y="312">REST + cookies (CORS, direct to API)</text>
+    <path class="flow both" d="M210,385 H540"/>
+    <text class="lbl" x="300" y="402">WebSocket (Socket.IO)</text>
+    <path class="flow dash" d="M120,240 V16 H1155 V60"/>
+    <text class="lbl" x="560" y="10">WebRTC media (join token issued by API)</text>
+
+    <!-- API to infra -->
+    <path class="flow" d="M940,85 H1040"/>
+    <text class="lbl" x="948" y="79">tokens</text>
+    <path class="flow" d="M1040,130 H940"/>
+    <text class="lbl" x="954" y="148">webhook</text>
+    <path class="flow both" d="M940,240 H1040"/>
+    <text class="lbl" x="962" y="234">Prisma</text>
+    <path class="flow both" d="M940,365 H1040"/>
+    <text class="lbl" x="954" y="359">ioredis</text>
+    <path class="flow both" d="M940,485 H1040"/>
+    <text class="lbl" x="962" y="479">S3 SDK</text>
+    <path class="flow dash" d="M940,595 H1040"/>
+    <text class="lbl" x="962" y="589">HTTPS</text>
+    <path class="flow dash" d="M940,695 H1040"/>
+    <text class="lbl" x="966" y="689">SMTP</text>
+  </svg>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:var(--client);border-color:var(--client-line)"></i>Client</span>
+    <span><i style="background:var(--api);border-color:var(--api-line)"></i>API internals</span>
+    <span><i style="background:var(--data);border-color:var(--data-line)"></i>Infrastructure (Docker Compose)</span>
+    <span><i style="background:var(--ext);border-color:var(--ext-line);border-style:dashed"></i>Optional external</span>
+    <span>Dashed arrow = optional or media path</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Sign-in</h2>
+      <ol>
+        <li>Browser POSTs credentials to <code>/api/v1/auth</code>.</li>
+        <li>API sets HTTP-only refresh cookie + <code>cos_authed</code> flag; returns short-lived JWT.</li>
+        <li><code>proxy.ts</code> reads the flag only to avoid flashing protected pages.</li>
+        <li>Every request is re-authorized by the API.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>Document upload to AI answer</h2>
+      <ol>
+        <li>Upload streams through API to S3/MinIO; metadata + version row in Postgres.</li>
+        <li><code>ingest</code> job on BullMQ (Redis) extracts text, chunks, embeds.</li>
+        <li>Chunks stored in Postgres <code>DocumentChunk</code>.</li>
+        <li>AI query scores only chunks the user may open; Anthropic (or offline) answers with citations.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>Meeting</h2>
+      <ol>
+        <li>API schedules meeting in Postgres, issues LiveKit join token.</li>
+        <li>Browser connects to LiveKit directly for audio/video.</li>
+        <li>LiveKit signed webhook hits <code>/meetings/webhook</code> for attendance and recordings.</li>
+        <li>Room chat + waiting-room events ride Socket.IO.</li>
+      </ol>
+    </div>
+  </div>
+</main>
+</body>
+</html>

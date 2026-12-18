@@ -1,0 +1,22 @@
+{
+  "name": "companyos",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm db:generate && pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @companyos/database generate",
+    "db:migrate": "pnpm --filter @companyos/database migrate",
+    "db:deploy": "pnpm --filter @companyos/database deploy",
+    "db:seed": "pnpm --filter @companyos/api seed",
+    "db:studio": "pnpm --filter @companyos/database studio",
+    "test:e2e": "pnpm --filter @companyos/api test:e2e",
+    "test:web": "pnpm --filter @companyos/api exec tsx --test ../web/src/features/projects/logic.test.ts ../web/src/features/calendar/layout.test.ts ../web/src/features/assistant/markdown.test.ts",
+    "test:routes": "node --test apps/web/test/routes.test.mjs"
+  }
+}

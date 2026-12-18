@@ -1,0 +1,809 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Every tenant-owned row carries organizationId; the API scopes every query by it.
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum AuthTokenType {
+  INVITE
+  PASSWORD_RESET
+}
+
+enum ChannelType {
+  PUBLIC
+  PRIVATE
+  DEPARTMENT
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum MeetingVisibility {
+  PRIVATE
+  TEAM
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum ParticipantRole {
+  HOST
+  ATTENDEE
+}
+
+enum ParticipantStatus {
+  INVITED
+  WAITING
+  ADMITTED
+  DENIED
+  LEFT
+}
+
+enum RecordingStatus {
+  RECORDING
+  READY
+  FAILED
+}
+
+enum AccessLevel {
+  VIEW
+  EDIT
+}
+
+enum ProjectStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum ProjectVisibility {
+  ORG
+  PRIVATE
+}
+
+enum ProjectRole {
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+}
+
+enum TaskPriority {
+  NONE
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum AttendeeStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  TENTATIVE
+}
+
+enum NotificationType {
+  DIRECT_MESSAGE
+  MENTION
+  MEETING_INVITE
+  MEETING_REMINDER
+  TASK_ASSIGNED
+  TASK_UPDATED
+  DOCUMENT_SHARED
+  ANNOUNCEMENT
+  EVENT_INVITE
+  EVENT_REMINDER
+}
+
+enum AIRole {
+  USER
+  ASSISTANT
+}
+
+// ---------------------------------------------------------------- tenancy --
+
+model Organization {
+  id                String   @id @default(cuid())
+  name              String
+  slug              String   @unique
+  logoUrl           String?
+  storageQuotaBytes BigInt   @default(53687091200) // 50 GB
+  settings          Json     @default("{}")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  users         User[]
+  departments   Department[]
+  roles         Role[]
+  channels      Channel[]
+  conversations Conversation[]
+  meetings      Meeting[]
+  folders       Folder[]
+  documents     Document[]
+  projects      Project[]
+  events        CalendarEvent[]
+  announcements Announcement[]
+  auditLogs     AuditLog[]
+}
+
+model Department {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  headId         String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  head         User?                @relation("DepartmentHead", fields: [headId], references: [id], onDelete: SetNull)
+  members      User[]               @relation("DepartmentMembers")
+  channels     Channel[]
+  folders      Folder[]
+  documents    Document[]
+  meetings     Meeting[]
+  grants       DocumentPermission[]
+
+  @@unique([organizationId, name])
+}
+
+model User {
+  id                String     @id @default(cuid())
+  organizationId    String
+  email             String     @unique
+  passwordHash      String?
+  name              String
+  title             String?
+  phone             String?
+  location          String?
+  timezone          String?
+  bio               String?
+  avatarUrl         String?
+  status            UserStatus @default(INVITED)
+  departmentId      String?
+  managerId         String?
+  notificationPrefs Json       @default("{}")
+  dashboardConfig   Json       @default("{\"hidden\":[]}")
+  lastSeenAt        DateTime?
+  deletedAt         DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department   Department?  @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
+  manager      User?        @relation("Reports", fields: [managerId], references: [id], onDelete: SetNull)
+  reports      User[]       @relation("Reports")
+  headOf       Department[] @relation("DepartmentHead")
+
+  roles               UserRole[]
+  sessions            Session[]
+  authTokens          AuthToken[]
+  channelMemberships  ChannelMember[]
+  conversationMembers ConversationMember[]
+  messages            Message[]
+  reactions           MessageReaction[]
+  uploads             MessageAttachment[]
+  hostedMeetings      Meeting[]
+  meetingParticipants MeetingParticipant[]
+  documents           Document[]           @relation("DocumentOwner")
+  favorites           Document[]           @relation("DocumentFavorites")
+  documentVersions    DocumentVersion[]
+  documentGrants      DocumentPermission[]
+  ledProjects         Project[]
+  projectMemberships  ProjectMember[]
+  assignedTasks       Task[]               @relation("TaskAssignee")
+  createdTasks        Task[]               @relation("TaskCreator")
+  taskComments        TaskComment[]
+  organizedEvents     CalendarEvent[]
+  eventAttendances    CalendarAttendee[]
+  notifications       Notification[]
+  announcements       Announcement[]
+  auditLogs           AuditLog[]
+  aiConversations     AIConversation[]
+
+  @@index([organizationId, status])
+  @@index([departmentId])
+  @@index([managerId])
+}
+
+// ------------------------------------------------------------ access control --
+
+model Role {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  isSystem       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  permissions  Permission[]
+  users        UserRole[]
+
+  @@unique([organizationId, name])
+}
+
+model Permission {
+  id          String @id @default(cuid())
+  key         String @unique
+  description String
+  roles       Role[]
+}
+
+model UserRole {
+  userId    String
+  roleId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+// A Session is one signed-in device. Its refresh tokens rotate; replaying a used one revokes the session.
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  sessionId String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+// Single-use invitation and password-reset tokens (only the hash is stored).
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+// ------------------------------------------------------------------- chat --
+
+model Channel {
+  id             String      @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  type           ChannelType @default(PUBLIC)
+  departmentId   String?
+  createdById    String
+  deletedAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department   Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  members      ChannelMember[]
+  messages     Message[]
+
+  @@unique([organizationId, name])
+}
+
+model ChannelMember {
+  channelId  String
+  userId     String
+  muted      Boolean  @default(false)
+  lastReadAt DateTime @default(now())
+  joinedAt   DateTime @default(now())
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
+  @@index([userId])
+}
+
+model Conversation {
+  id             String           @id @default(cuid())
+  organizationId String
+  type           ConversationType
+  name           String?
+  // Sorted member ids for DIRECT conversations, so a pair can only ever have one.
+  dmKey          String?          @unique
+  createdById    String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      ConversationMember[]
+  messages     Message[]
+
+  @@index([organizationId, updatedAt])
+}
+
+model ConversationMember {
+  conversationId String
+  userId         String
+  muted          Boolean  @default(false)
+  lastReadAt     DateTime @default(now())
+  joinedAt       DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+// Belongs to exactly one channel or conversation (CHECK constraint added in the migration).
+model Message {
+  id             String    @id @default(cuid())
+  organizationId String
+  channelId      String?
+  conversationId String?
+  parentId       String?
+  authorId       String
+  content        String
+  mentions       String[]  @default([])
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  channel      Channel?            @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  conversation Conversation?       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  parent       Message?            @relation("Thread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies      Message[]           @relation("Thread")
+  author       User                @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  attachments  MessageAttachment[]
+  reactions    MessageReaction[]
+
+  @@index([channelId, createdAt])
+  @@index([conversationId, createdAt])
+  @@index([parentId, createdAt])
+}
+
+// Uploaded first (messageId null), then claimed by the message that sends it.
+model MessageAttachment {
+  id         String   @id @default(cuid())
+  messageId  String?
+  uploaderId String
+  fileName   String
+  mimeType   String
+  size       Int
+  storageKey String   @unique
+  createdAt  DateTime @default(now())
+
+  message  Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  uploader User     @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
+
+model MessageReaction {
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, emoji])
+}
+
+// --------------------------------------------------------------- meetings --
+
+model Meeting {
+  id             String            @id @default(cuid())
+  organizationId String
+  code           String            @unique
+  title          String
+  description    String?
+  hostId         String
+  visibility     MeetingVisibility @default(PRIVATE)
+  departmentId   String?
+  waitingRoom    Boolean           @default(true)
+  status         MeetingStatus     @default(SCHEDULED)
+  scheduledStart DateTime?
+  scheduledEnd   DateTime?
+  startedAt      DateTime?
+  endedAt        DateTime?
+  summary        String?
+  transcript     String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  host         User                 @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  department   Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  participants MeetingParticipant[]
+  recordings   MeetingRecording[]
+  event        CalendarEvent?
+
+  @@index([organizationId, status, scheduledStart])
+}
+
+// Doubles as the attendance record.
+model MeetingParticipant {
+  meetingId String
+  userId    String
+  role      ParticipantRole   @default(ATTENDEE)
+  status    ParticipantStatus @default(INVITED)
+  joinedAt  DateTime?
+  leftAt    DateTime?
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([meetingId, userId])
+  @@index([userId])
+}
+
+model MeetingRecording {
+  id         String          @id @default(cuid())
+  meetingId  String
+  egressId   String          @unique
+  storageKey String
+  status     RecordingStatus @default(RECORDING)
+  size       Int?
+  startedAt  DateTime        @default(now())
+  endedAt    DateTime?
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+}
+
+// -------------------------------------------------------------- documents --
+
+// departmentId null = company library; otherwise that department's library.
+model Folder {
+  id             String    @id @default(cuid())
+  organizationId String
+  departmentId   String?
+  parentId       String?
+  name           String
+  createdById    String
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  parent       Folder?      @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children     Folder[]     @relation("FolderTree")
+  documents    Document[]
+
+  @@index([organizationId, departmentId, parentId])
+}
+
+model Document {
+  id             String    @id @default(cuid())
+  organizationId String
+  folderId       String?
+  departmentId   String?
+  ownerId        String
+  name           String
+  mimeType       String
+  size           Int
+  version        Int       @default(1)
+  shareToken     String?   @unique
+  shareExpiresAt DateTime?
+  indexedAt      DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  folder       Folder?              @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  department   Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  owner        User                 @relation("DocumentOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  versions     DocumentVersion[]
+  grants       DocumentPermission[]
+  chunks       DocumentChunk[]
+  favoritedBy  User[]               @relation("DocumentFavorites")
+  tasks        Task[]
+
+  @@index([organizationId, departmentId, folderId])
+  @@index([organizationId, updatedAt])
+  @@index([ownerId])
+}
+
+model DocumentVersion {
+  id           String   @id @default(cuid())
+  documentId   String
+  version      Int
+  storageKey   String   @unique
+  size         Int
+  mimeType     String
+  note         String?
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  uploadedBy User     @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+}
+
+// Explicit grant to one user or one department (CHECK constraint added in the migration).
+model DocumentPermission {
+  id           String      @id @default(cuid())
+  documentId   String
+  userId       String?
+  departmentId String?
+  access       AccessLevel @default(VIEW)
+  createdAt    DateTime    @default(now())
+
+  document   Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user       User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, userId])
+  @@unique([documentId, departmentId])
+  @@index([userId])
+  @@index([departmentId])
+}
+
+// Retrieval index for the AI assistant. Chunks inherit the document's permissions at query time.
+model DocumentChunk {
+  id         String  @id @default(cuid())
+  documentId String
+  index      Int
+  content    String
+  embedding  Float[]
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, index])
+}
+
+// --------------------------------------------------------------- projects --
+
+model Project {
+  id             String            @id @default(cuid())
+  organizationId String
+  key            String
+  name           String
+  description    String?
+  status         ProjectStatus     @default(ACTIVE)
+  visibility     ProjectVisibility @default(ORG)
+  leadId         String
+  taskSeq        Int               @default(0)
+  deletedAt      DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         User            @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  members      ProjectMember[]
+  tasks        Task[]
+
+  @@unique([organizationId, key])
+}
+
+model ProjectMember {
+  projectId String
+  userId    String
+  role      ProjectRole @default(MEMBER)
+  createdAt DateTime    @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+}
+
+model Task {
+  id             String       @id @default(cuid())
+  organizationId String
+  projectId      String
+  number         Int
+  title          String
+  description    String?
+  status         TaskStatus   @default(TODO)
+  priority       TaskPriority @default(NONE)
+  assigneeId     String?
+  creatorId      String
+  dueDate        DateTime?
+  labels         String[]     @default([])
+  position       Float        @default(0)
+  completedAt    DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee    User?         @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  creator     User          @relation("TaskCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  comments    TaskComment[]
+  attachments Document[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status, position])
+  @@index([assigneeId, status])
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  authorId  String
+  content   String
+  createdAt DateTime @default(now())
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+}
+
+// --------------------------------------------------------------- calendar --
+
+model CalendarEvent {
+  id              String    @id @default(cuid())
+  organizationId  String
+  organizerId     String
+  title           String
+  description     String?
+  location        String?
+  startsAt        DateTime
+  endsAt          DateTime
+  allDay          Boolean   @default(false)
+  // { freq, interval, until } or null. Kept provider-neutral so external calendars can map onto it.
+  recurrence      Json?
+  reminderMinutes Int?
+  meetingId       String?   @unique
+  // Reserved for external calendar sync (Google/Outlook event ids).
+  externalId      String?
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organizer    User               @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  meeting      Meeting?           @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  attendees    CalendarAttendee[]
+
+  @@index([organizationId, startsAt])
+  @@index([organizerId])
+}
+
+model CalendarAttendee {
+  eventId String
+  userId  String
+  status  AttendeeStatus @default(PENDING)
+
+  event CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, userId])
+  @@index([userId])
+}
+
+// ------------------------------------------- notifications, audit, AI --------
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model Announcement {
+  id             String    @id @default(cuid())
+  organizationId String
+  authorId       String
+  title          String
+  body           String
+  pinned         Boolean   @default(false)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  author       User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+// Also serves document audit history and task activity timelines (entityType + entityId).
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorId        String?
+  action         String
+  entityType     String
+  entityId       String?
+  metadata       Json?
+  ip             String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model AIConversation {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AIMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model AIMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  role           AIRole
+  content        String
+  citations      Json?
+  createdAt      DateTime @default(now())
+
+  conversation AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}

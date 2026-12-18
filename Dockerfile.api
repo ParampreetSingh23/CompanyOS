@@ -1,0 +1,52 @@
+# syntax=docker/dockerfile:1
+#
+# CompanyOS API (Express + Socket.IO + BullMQ workers) - backend-only production image.
+# The web app is deployed separately (AWS Amplify), so none of it is built or shipped here.
+#
+#   docker build -f Dockerfile.api -t companyos-api .
+#   docker run --env-file .env.production -p 4000:4000 companyos-api
+#
+# Required at runtime: DATABASE_URL, REDIS_URL, JWT_ACCESS_SECRET (>=32 chars), WEB_ORIGIN,
+# COOKIE_DOMAIN. See deploy/README notes in the project docs for the full list.
+# Set RUN_MIGRATIONS=true to apply pending Prisma migrations before the server starts
+# (fine for a single instance; run `migrate deploy` as a separate job if you scale out).
+
+FROM node:22-bookworm-slim AS base
+ENV CI=true
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g pnpm@11.9.0
+WORKDIR /app
+
+# ---- build ------------------------------------------------------------------
+FROM base AS build
+# Manifests first so the dependency layer is cached until a package.json or the lockfile changes.
+# apps/web's manifest is copied only because the lockfile lists it as a workspace importer.
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/config/package.json packages/config/
+COPY packages/database/package.json packages/database/
+COPY packages/shared/package.json packages/shared/
+# Only the API and the workspace packages it depends on (no Next.js / React).
+RUN pnpm install --frozen-lockfile --filter "@companyos/api..."
+
+COPY packages packages
+COPY apps/api apps/api
+RUN pnpm --filter @companyos/database generate \
+ && pnpm --filter @companyos/api build
+
+# ---- runtime ----------------------------------------------------------------
+FROM build AS api
+ENV NODE_ENV=production \
+    API_PORT=4000 \
+    STORAGE_LOCAL_DIR=/data/storage
+# Local-disk storage is only used when S3_BUCKET is unset; mount a volume at /data/storage if so.
+RUN mkdir -p /data/storage && chown -R node:node /data
+USER node
+WORKDIR /app/apps/api
+EXPOSE 4000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.API_PORT||4000)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+CMD ["sh", "-c", "if [ \"$RUN_MIGRATIONS\" = \"true\" ]; then node /app/packages/database/node_modules/prisma/build/index.js migrate deploy --schema /app/packages/database/prisma/schema.prisma || exit 1; fi; exec node dist/index.js"]
